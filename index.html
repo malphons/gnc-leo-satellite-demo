@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LEO Satellite GNC — Attitude Control Dashboard</title>
+    <style>
+        /* ================ RESET & BASE ================ */
+        *, *::before, *::after {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-deep:    #0a0a1a;
+            --bg-panel:   #0d0d24;
+            --bg-surface: #12122a;
+            --text:       #e0e0ff;
+            --text-dim:   #8888aa;
+            --accent:     #00aaff;
+            --accent-dim: #005588;
+            --border:     #1a1a3a;
+        }
+
+        html, body {
+            height: 100%;
+            overflow: hidden;
+            font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: var(--bg-deep);
+            color: var(--text);
+        }
+
+        /* ================ LAYOUT ================ */
+        #app {
+            display: grid;
+            grid-template-rows: 48px 1fr 1fr;
+            height: 100vh;
+            gap: 2px;
+        }
+
+        /* ---- TOOLBAR ---- */
+        #toolbar {
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            padding: 0 16px;
+            background: var(--bg-surface);
+            border-bottom: 1px solid var(--border);
+            z-index: 10;
+        }
+
+        #toolbar .title {
+            font-weight: 700;
+            font-size: 13px;
+            color: var(--accent);
+            white-space: nowrap;
+            margin-right: 8px;
+        }
+
+        #btn-play {
+            padding: 6px 16px;
+            border: 1px solid var(--accent);
+            border-radius: 4px;
+            background: transparent;
+            color: var(--accent);
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.15s;
+            white-space: nowrap;
+            min-width: 90px;
+        }
+
+        #btn-play:hover {
+            background: var(--accent);
+            color: var(--bg-deep);
+        }
+
+        #btn-play.playing {
+            background: var(--accent-dim);
+            border-color: var(--accent-dim);
+            color: #fff;
+        }
+
+        #time-display {
+            font-family: 'JetBrains Mono', 'Consolas', monospace;
+            font-size: 13px;
+            color: var(--text);
+            min-width: 100px;
+        }
+
+        #scrub-bar {
+            flex: 1;
+            height: 6px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: var(--bg-panel);
+            border-radius: 3px;
+            outline: none;
+            cursor: pointer;
+        }
+
+        #scrub-bar::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            box-shadow: 0 0 6px rgba(0, 170, 255, 0.5);
+        }
+
+        #scrub-bar::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--accent);
+            cursor: pointer;
+            border: none;
+        }
+
+        .speed-group {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+        }
+
+        .speed-group label {
+            font-size: 11px;
+            color: var(--text-dim);
+        }
+
+        #speed-select {
+            padding: 4px 8px;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            background: var(--bg-panel);
+            color: var(--text);
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        /* ---- 3D SCENES ROW ---- */
+        #scenes-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 2px;
+        }
+
+        .scene-container {
+            position: relative;
+            background: var(--bg-panel);
+            overflow: hidden;
+        }
+
+        .scene-label {
+            position: absolute;
+            top: 8px;
+            left: 12px;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--text-dim);
+            z-index: 5;
+            pointer-events: none;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        /* ---- CHARTS ROW ---- */
+        #charts-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr 1fr;
+            gap: 2px;
+        }
+
+        .chart-container {
+            position: relative;
+            background: var(--bg-panel);
+        }
+
+        .chart-container canvas {
+            width: 100%;
+            height: 100%;
+        }
+
+        /* ---- STATUS OVERLAY ---- */
+        #status-overlay {
+            position: fixed;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(10, 10, 26, 0.92);
+            color: var(--accent);
+            font-size: 16px;
+            font-weight: 600;
+            z-index: 100;
+        }
+
+        /* ---- KEYBOARD HINTS ---- */
+        .keyboard-hints {
+            font-size: 10px;
+            color: var(--text-dim);
+            white-space: nowrap;
+        }
+
+        .keyboard-hints kbd {
+            padding: 1px 5px;
+            border: 1px solid var(--border);
+            border-radius: 3px;
+            background: var(--bg-panel);
+            font-family: monospace;
+            font-size: 10px;
+        }
+    </style>
+
+    <!-- Import map: resolve bare 'three' specifier used by OrbitControls -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+    }
+    </script>
+</head>
+<body>
+
+<div id="app">
+
+    <!-- TOOLBAR -->
+    <div id="toolbar">
+        <span class="title">LEO Satellite GNC</span>
+        <button id="btn-play">&#9654; Play</button>
+        <span id="time-display">t = 0.0 s</span>
+        <input type="range" id="scrub-bar" min="0" max="300" step="0.1" value="0">
+        <div class="speed-group">
+            <label for="speed-select">Speed:</label>
+            <select id="speed-select">
+                <option value="1">1x</option>
+                <option value="2">2x</option>
+                <option value="5">5x</option>
+                <option value="10" selected>10x</option>
+                <option value="20">20x</option>
+            </select>
+        </div>
+        <span class="keyboard-hints">
+            <kbd>Space</kbd> Play &nbsp;
+            <kbd>&larr;</kbd><kbd>&rarr;</kbd> Seek
+        </span>
+    </div>
+
+    <!-- 3D SCENES -->
+    <div id="scenes-row">
+        <div class="scene-container" id="scene-attitude">
+            <span class="scene-label">Satellite Attitude (Body vs LVLH)</span>
+        </div>
+        <div class="scene-container" id="scene-orbit">
+            <span class="scene-label">Orbit Trajectory (ECI)</span>
+        </div>
+    </div>
+
+    <!-- 2D CHARTS -->
+    <div id="charts-row">
+        <div class="chart-container">
+            <canvas id="chart-att-err"></canvas>
+        </div>
+        <div class="chart-container">
+            <canvas id="chart-omega"></canvas>
+        </div>
+        <div class="chart-container">
+            <canvas id="chart-torques"></canvas>
+        </div>
+        <div class="chart-container">
+            <canvas id="chart-ekf"></canvas>
+        </div>
+    </div>
+
+</div>
+
+<!-- STATUS OVERLAY (shown during loading) -->
+<div id="status-overlay">Loading...</div>
+
+<!-- APPLICATION SCRIPT (ES module) -->
+<script type="module" src="js/app.js"></script>
+
+</body>
+</html>
